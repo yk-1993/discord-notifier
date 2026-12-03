@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import argparse
 import hashlib
 import json
 import logging
@@ -44,34 +45,35 @@ def date_from(value):
     return value[:40]
 
 
+def extract_date_context(anchor):
+    node = anchor
+    for _ in range(9):
+        if node is None:
+            break
+        context = clean(node)
+        if re.search(r"20\d{2}[.年/-]\s*\d{1,2}[.月/-]\s*\d{1,2}", context):
+            return context
+        node = node.parent
+    return clean(anchor)
+
+
 def parse_list(soup):
     found = {}
-    for row in soup.select("tr, li, .notice-item, .board-list-item, .list-item"):
-        links = row.select("a[href]")
-        if not links:
-            continue
-        anchor = max(links, key=lambda node: len(clean(node)))
-        title, href, context = clean(anchor), anchor.get("href", "").strip(), clean(row)
-        if not title or len(title) > 300 or not re.search(r"20\d{2}", context):
-            continue
-        if not href or href.startswith(("javascript:", "#")):
+    # Title and date can be in sibling elements, so inspect ancestors of every link.
+    for anchor in soup.select("a[href]"):
+        title = clean(anchor)
+        href = anchor.get("href", "").strip()
+        if not title or len(title) > 300 or not href or href.startswith(("javascript:", "#")):
             continue
         url = urljoin(PAGE, href)
         if urlparse(url).netloc not in ("www.withhive.com", "withhive.com"):
             continue
-        found[url] = {"title": title, "url": url, "date": date_from(context)}
-
-    if not found:
-        for anchor in soup.select("a[href]"):
-            title, href = clean(anchor), anchor.get("href", "").strip()
-            context = clean(anchor.parent) if anchor.parent else title
-            if not title or len(title) > 300 or not re.search(r"20\d{2}", context):
-                continue
-            if not href or href.startswith(("javascript:", "#")):
-                continue
-            url = urljoin(PAGE, href)
-            if urlparse(url).netloc in ("www.withhive.com", "withhive.com"):
-                found[url] = {"title": title, "url": url, "date": date_from(context)}
+        context = extract_date_context(anchor)
+        if not re.search(r"20\d{2}[.年/-]\s*\d{1,2}[.月/-]\s*\d{1,2}", context):
+            continue
+        item = {"title": title, "url": url, "date": date_from(context)}
+        if url not in found or len(title) > len(found[url]["title"]):
+            found[url] = item
     return list(found.values())
 
 
@@ -115,6 +117,29 @@ def post(content):
     response.raise_for_status()
 
 
+def test_latest():
+    items = parse_list(fetch(PAGE))
+    if not items:
+        raise RuntimeError("Test failed: no notices parsed from the live page.")
+    item = max(items, key=lambda entry: (entry["date"], entry["url"]))
+    body = get_body(item["url"])
+    report = (
+        "# WithHive latest notice — scraper test\n\n"
+        f"- Parsed notices: **{len(items)}**\n"
+        f"- Date: **{item['date']}**\n"
+        f"- Title: **{item['title']}**\n"
+        f"- URL: {item['url']}\n\n"
+        "## Body\n\n"
+        f"{body or '(本文を取得できませんでした)'}\n"
+    )
+    print(report)
+    summary_path = os.getenv("GITHUB_STEP_SUMMARY")
+    if summary_path:
+        with open(summary_path, "a", encoding="utf-8") as summary:
+            summary.write(report)
+    log.info("Latest notice test passed; parsed %d notice(s).", len(items))
+
+
 def main():
     if not WEBHOOK:
         raise RuntimeError("DISCORD_WEBHOOK_URL is not configured")
@@ -127,7 +152,6 @@ def main():
         log.info("Baseline initialized with %d existing notices; no historical notifications sent.", len(items))
         save_state(items)
         return
-
     previous = set(state.get("notices", []))
     new_items = [item for item in items if item_key(item) not in previous]
     new_items.sort(key=lambda item: (item["date"], item["url"]))
@@ -139,17 +163,23 @@ def main():
             body = "(本文を取得できませんでした)"
         post(f'**{item["title"]}**\n掲載日: {item["date"]}\n{item["url"]}\n\n{body}')
         log.info("Posted: %s", item["title"])
-
     save_state(items)
     log.info("Checked %d notices; sent %d new notice(s).", len(items), len(new_items))
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--test-latest", action="store_true",
+                        help="Print the latest live notice and add it to the GitHub Actions job summary.")
+    args = parser.parse_args()
     try:
-        main()
+        if args.test_latest:
+            test_latest()
+        else:
+            main()
     except Exception as exc:
-        log.exception("Monitor failed")
-        if WEBHOOK:
+        log.exception("Monitor/test failed")
+        if WEBHOOK and not args.test_latest:
             try:
                 post(f"⚠️ WithHive通知監視でエラーが発生しました。\n`{type(exc).__name__}: {str(exc)[:1000]}`")
             except Exception:
