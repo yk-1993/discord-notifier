@@ -272,6 +272,7 @@ def main():
             except Exception as exc:
                 log.exception("Could not fetch notice body: %s", item["url"])
                 body = "(本文を取得できませんでした: " + str(exc)[:300] + ")"
+            # Keep the source text and its Argos Japanese translation together.
             translated = translate_english_to_japanese(body)
             post(
                 f'**{item["title"]}**\n掲載日: {item["date"]}\n{item["url"]}\n\n'
