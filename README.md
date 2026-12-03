@@ -13,6 +13,10 @@ Monitors [The World Of Magic notice page](https://www.withhive.com/notice/game/3
 
 GitHub scheduled workflows are best-effort and may be delayed.
 
+## Scraper test
+
+The **WithHive latest notice scraper test** workflow can be run manually from the Actions tab. It fetches the live list, selects the newest notice, fetches its detail page, and prints the title, date, URL, and body in the run log and job summary. It also runs automatically when scraper-related files change. It does not post to Discord or modify the monitoring state.
+
 ## Setup
 
 1. Open **Settings → Secrets and variables → Actions** in this repository.
@@ -29,16 +33,19 @@ Python 3.11+:
 
 ```bash
 python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\\Scripts\\activate
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 cp .env.example .env
-# Set DISCORD_WEBHOOK_URL in your shell environment; do not commit .env.
-export DISCORD_WEBHOOK_URL="https://discord.com/api/webhooks/..."
+# Put DISCORD_WEBHOOK_URL in .env, or export it in your shell.
 python notifier.py
 ```
 
 The first run creates `state.json`; it is gitignored.
 
-## Scraper note
+To test scraping without sending Discord messages or changing state:
 
-The site markup may change. The scraper uses semantic table/list structures and conservative fallbacks, and deliberately fails rather than overwriting state if it cannot find notices. Verify the first run's logs against the live notice page.
+```bash
+python notifier.py --test-latest
+```
+
+The scraper deliberately fails rather than overwriting state if it cannot find notices. Verify the test workflow's latest-notice output against the live page.
