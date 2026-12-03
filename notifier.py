@@ -80,7 +80,7 @@ def listing_rows(page):
         }
         const match = rowText.match(dateRe);
         if (!match) return;
-        result.push({title, dateText: match[0], index});
+        result.push({title, dateText: match[0], rowText, index});
       });
       return result;
     }""")
@@ -99,6 +99,7 @@ def listing_rows(page):
             "title": title,
             "date": date,
             "anchor_index": row["index"],
+            "row_text": clean(row.get("rowText", "")),
         })
     return list(unique.values())
 
@@ -247,7 +248,8 @@ def test_latest():
             f"- Parsed notices: **{len(items)}**\n"
             f"- Date: **{item['date']}**\n"
             f"- Title: **{item['title']}**\n"
-            f"- URL: {item['url']}\n\n"
+            f"- URL: {item['url']}\n"
+            f"- List row text: `{item.get('row_text', '')}`\n\n"
             "## English\n\n"
             f"{body}\n\n"
             "## 日本語訳\n\n"
