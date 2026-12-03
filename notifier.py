@@ -10,6 +10,9 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 from bs4 import BeautifulSoup
+from dotenv import load_dotenv
+
+load_dotenv()
 
 PAGE = "https://www.withhive.com/notice/game/32"
 STATE = Path(os.getenv("STATE_PATH", "state.json"))
