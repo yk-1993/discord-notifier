@@ -80,7 +80,9 @@ def listing_rows(page):
         }
         const match = rowText.match(dateRe);
         if (!match) return;
-        result.push({title, dateText: match[0], rowText, index});
+        const titleAt = rowText.indexOf(title);
+        const category = titleAt >= 0 ? rowText.slice(0, titleAt).trim() : "";
+        result.push({title, dateText: match[0], category, index});
       });
       return result;
     }""")
@@ -99,7 +101,7 @@ def listing_rows(page):
             "title": title,
             "date": date,
             "anchor_index": row["index"],
-            "row_text": clean(row.get("rowText", "")),
+            "category": clean(row.get("category", "")),
         })
     return list(unique.values())
 
@@ -148,6 +150,7 @@ def collect_notices(page):
                 "title": row["title"],
                 "date": row["date"],
                 "url": url,
+                "category": row["category"],
             })
             log.info("Resolved notice: %s -> %s", row["title"], url)
         except Exception as exc:
@@ -190,9 +193,8 @@ def get_body(page, url):
 
 
 def is_maintenance_notice(item):
-    """Return True only when the notice title identifies maintenance."""
-    title = item.get("title", "")
-    return bool(re.search(r"メンテナンス|maintenance", title, flags=re.IGNORECASE))
+    """Select notices whose WithHive list header/category is exactly メンテナンス."""
+    return clean(item.get("category", "")) == "メンテナンス"
 
 
 def item_key(item):
@@ -224,7 +226,7 @@ def post(content):
         if len(remaining) <= 1900:
             chunk, remaining = remaining, ""
         else:
-            split_at = remaining.rfind("\\n", 0, 1900)
+            split_at = remaining.rfind("\n", 0, 1900)
             if split_at < 900:
                 split_at = 1900
             chunk, remaining = remaining[:split_at].strip(), remaining[split_at:].strip()
@@ -249,7 +251,7 @@ def test_latest():
             f"- Date: **{item['date']}**\n"
             f"- Title: **{item['title']}**\n"
             f"- URL: {item['url']}\n"
-            f"- List row text: `{item.get('row_text', '')}`\n\n"
+            f"- Category: **{item['category']}**\n\n"
             "## English\n\n"
             f"{body}\n\n"
             "## 日本語訳\n\n"
@@ -310,7 +312,7 @@ def main():
             translated = translate_english_to_japanese(body)
             post(
                 f'**{item["title"]}**\n掲載日: {item["date"]}\n{item["url"]}\n\n'
-                f'**English**\n{body}\n\n**日本語訳（Argos Translate）**\n{translated}'
+                f'**English**\n{body}\n\n**日本語訳**\n{translated}'
             )
             log.info("Posted: %s", item["title"])
         save_state(items)
