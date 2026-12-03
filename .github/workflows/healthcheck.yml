@@ -1,0 +1,47 @@
+name: WithHive monitor healthcheck
+
+on:
+  schedule:
+    - cron: "23 17 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+
+jobs:
+  healthcheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check latest state artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          python - <<'PY'
+          import json, os, sys, urllib.request
+          from datetime import datetime, timezone, timedelta
+          repo = os.environ["REPOSITORY"]
+          token = os.environ["GH_TOKEN"]
+          webhook = os.environ.get("DISCORD_WEBHOOK_URL", "")
+          url = f"https://api.github.com/repos/{repo}/actions/artifacts?per_page=100"
+          req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "Authorization": f"Bearer {token}", "X-GitHub-Api-Version": "2022-11-28"})
+          with urllib.request.urlopen(req, timeout=20) as response:
+              data = json.load(response)
+          artifacts = [a for a in data.get("artifacts", []) if a.get("name") == "withhive-state" and not a.get("expired")]
+          latest = max(artifacts, key=lambda a: a["created_at"], default=None)
+          stale = latest is None
+          if latest:
+              created = datetime.fromisoformat(latest["created_at"].replace("Z", "+00:00"))
+              stale = datetime.now(timezone.utc) - created > timedelta(hours=24)
+          if stale:
+              when = latest["created_at"] if latest else "artifactなし"
+              message = f"⚠️ WithHive監視の成功状態が24時間以上更新されていません。\n最新state artifact: {when}\nGitHub Actionsの monitor.yml を確認してください。"
+              if webhook:
+                  req = urllib.request.Request(webhook, data=json.dumps({"content": message}).encode(), headers={"Content-Type": "application/json"})
+                  urllib.request.urlopen(req, timeout=15).read()
+              print(message)
+              sys.exit(1)
+          print(f"Healthcheck OK: {latest['created_at']}")
+          PY
