@@ -6,7 +6,8 @@ Monitors [The World Of Magic notice page](https://www.withhive.com/notice/game/3
 
 - Checks approximately every 10 minutes with GitHub Actions.
 - Uses a headless Chromium browser to click WithHive's JavaScript-driven notice links and resolve their real detail URLs.
-- Posts each newly detected notice's title, URL, registration date, and page text to Discord.
+- Posts only newly detected notices whose WithHive list category/header is exactly **メンテナンス**; title keywords are not used for classification.
+- Includes the notice title, URL, registration date, English body, and Japanese translation in Discord.
 - The first run records existing notices as a baseline without sending historical posts.
 - Persists state as a GitHub Actions artifact, not a repository commit.
 - Sends a Discord alert on monitor errors.
@@ -16,7 +17,7 @@ GitHub scheduled workflows are best-effort and may be delayed.
 
 ## Scraper test
 
-The **WithHive latest notice scraper test** workflow can be run manually from the Actions tab. It renders the live list in Chromium, clicks each dated notice link to obtain its actual `/notice/32/{noticeId}` route, then fetches the newest notice's body. The title, date, URL, parsed count, and body appear in the run log and job summary. The test does not post to Discord or modify monitoring state.
+The **WithHive latest notice scraper test** workflow can be run manually from the Actions tab. It renders the live list in Chromium, clicks each dated notice link to obtain its actual `/notice/32/{noticeId}` route, then extracts each row's category/header and tests the newest notice categorized as **メンテナンス**. The title, category, date, URL, parsed count, and body appear in the run log and job summary. The test does not post to Discord or modify monitoring state.
 
 ## Setup
 
