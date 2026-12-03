@@ -5,7 +5,8 @@ Monitors [The World Of Magic notice page](https://www.withhive.com/notice/game/3
 ## Behavior
 
 - Checks approximately every 10 minutes with GitHub Actions.
-- Posts each newly detected notice's title, URL, registration date, and page text.
+- Uses a headless Chromium browser to click WithHive's JavaScript-driven notice links and resolve their real detail URLs.
+- Posts each newly detected notice's title, URL, registration date, and page text to Discord.
 - The first run records existing notices as a baseline without sending historical posts.
 - Persists state as a GitHub Actions artifact, not a repository commit.
 - Sends a Discord alert on monitor errors.
@@ -15,7 +16,7 @@ GitHub scheduled workflows are best-effort and may be delayed.
 
 ## Scraper test
 
-The **WithHive latest notice scraper test** workflow can be run manually from the Actions tab. It fetches the live list, selects the newest notice, fetches its detail page, and prints the title, date, URL, and body in the run log and job summary. It also runs automatically when scraper-related files change. It does not post to Discord or modify the monitoring state.
+The **WithHive latest notice scraper test** workflow can be run manually from the Actions tab. It renders the live list in Chromium, clicks each dated notice link to obtain its actual `/notice/32/{noticeId}` route, then fetches the newest notice's body. The title, date, URL, parsed count, and body appear in the run log and job summary. The test does not post to Discord or modify monitoring state.
 
 ## Setup
 
@@ -33,8 +34,9 @@ Python 3.11+:
 
 ```bash
 python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\Scripts\activate
+source .venv/bin/activate  # Windows: .venv\\Scripts\\activate
 pip install -r requirements.txt
+python -m playwright install chromium
 cp .env.example .env
 # Put DISCORD_WEBHOOK_URL in .env, or export it in your shell.
 python notifier.py
@@ -48,4 +50,4 @@ To test scraping without sending Discord messages or changing state:
 python notifier.py --test-latest
 ```
 
-The scraper deliberately fails rather than overwriting state if it cannot find notices. Verify the test workflow's latest-notice output against the live page.
+The scraper deliberately fails rather than overwriting state if it cannot resolve notice links. Verify the latest-notice output against the live page.
