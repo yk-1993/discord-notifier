@@ -156,7 +156,7 @@ def get_body(page, url):
     for selector in selectors:
         locator = page.locator(selector)
         for index in range(min(locator.count(), 8)):
-            text = clean(locator.nth(index).inner_text())
+            text = clean_body(locator.nth(index).inner_text())
             if len(text) > 40:
                 candidates.append(text)
     if candidates:
@@ -166,7 +166,7 @@ def get_body(page, url):
         for marker in ("개인정보", "Copyright ©"):
             if marker in body:
                 body = body.split(marker, 1)[0]
-        body = clean(body)
+        body = clean_body(body)
     # Avoid returning a generic security/interstitial page as notice content.
     if len(body) < 40 or "Please select the checkbox" in body:
         raise RuntimeError("Detail page did not contain readable notice text: " + url)
@@ -226,13 +226,13 @@ def test_latest():
             f"- URL: {item['url']}\n\n"
             "## English\n\n"
             f"{body}\n\n"
-            "## 日本語訳（Argos Translate）\n\n"
+            "## 日本語訳\n\n"
             f"{translated}\n"
         )
         if os.getenv("TEST_POST_TO_DISCORD", "").lower() == "true":
             post(
                 f"🧪 **翻訳テスト投稿**\n**{item['title']}**\n掲載日: {item['date']}\n{item['url']}\n\n"
-                f"**English**\n{body}\n\n**日本語訳（Argos Translate）**\n{translated}"
+                f"**English**\n{body}\n\n**日本語訳**\n{translated}"
             )
             log.info("Posted latest notice translation test to Discord.")
         print(report)
