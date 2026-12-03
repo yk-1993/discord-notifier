@@ -24,7 +24,7 @@ log = logging.getLogger("notifier")
 
 
 def clean(node):
-    return re.sub(r"\\s+", " ", node.get_text(" ", strip=True)).strip()
+    return re.sub(r"\s+", " ", node.get_text(" ", strip=True)).strip()
 
 
 def fetch(url):
@@ -35,7 +35,7 @@ def fetch(url):
 
 
 def date_from(value):
-    match = re.search(r"(20\\d{2})[.年/-]\\s*(\\d{1,2})[.月/-]\\s*(\\d{1,2})", value)
+    match = re.search(r"(20\d{2})[.年/-]\s*(\d{1,2})[.月/-]\s*(\d{1,2})", value)
     if match:
         return f"{int(match[1]):04d}-{int(match[2]):02d}-{int(match[3]):02d}"
     return value[:40]
@@ -49,7 +49,7 @@ def parse_list(soup):
             continue
         anchor = max(links, key=lambda node: len(clean(node)))
         title, href, context = clean(anchor), anchor.get("href", "").strip(), clean(row)
-        if not title or len(title) > 300 or not re.search(r"20\\d{2}", context):
+        if not title or len(title) > 300 or not re.search(r"20\d{2}", context):
             continue
         if not href or href.startswith(("javascript:", "#")):
             continue
@@ -62,7 +62,7 @@ def parse_list(soup):
         for anchor in soup.select("a[href]"):
             title, href = clean(anchor), anchor.get("href", "").strip()
             context = clean(anchor.parent) if anchor.parent else title
-            if not title or len(title) > 300 or not re.search(r"20\\d{2}", context):
+            if not title or len(title) > 300 or not re.search(r"20\d{2}", context):
                 continue
             if not href or href.startswith(("javascript:", "#")):
                 continue
@@ -134,7 +134,7 @@ def main():
         except requests.RequestException as exc:
             log.warning("Detail fetch failed for %s: %s", item["url"], exc)
             body = "(本文を取得できませんでした)"
-        post(f'**{item["title"]}**\\n掲載日: {item["date"]}\\n{item["url"]}\\n\\n{body}')
+        post(f'**{item["title"]}**\n掲載日: {item["date"]}\n{item["url"]}\n\n{body}')
         log.info("Posted: %s", item["title"])
 
     save_state(items)
@@ -148,7 +148,7 @@ if __name__ == "__main__":
         log.exception("Monitor failed")
         if WEBHOOK:
             try:
-                post(f"⚠️ WithHive通知監視でエラーが発生しました。\\n`{type(exc).__name__}: {str(exc)[:1000]}`")
+                post(f"⚠️ WithHive通知監視でエラーが発生しました。\n`{type(exc).__name__}: {str(exc)[:1000]}`")
             except Exception:
                 log.exception("Discord error notification failed")
         raise
