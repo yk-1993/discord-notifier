@@ -18,14 +18,16 @@ concurrency:
 jobs:
   test-latest:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-      - name: Install dependencies
+      - name: Install Python dependencies
         run: pip install -r requirements.txt
+      - name: Install Chromium
+        run: python -m playwright install --with-deps chromium
       - name: Fetch and display the latest notice
         run: python notifier.py --test-latest
