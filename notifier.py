@@ -173,6 +173,12 @@ def get_body(page, url):
     return body[:12000]
 
 
+def is_maintenance_notice(item):
+    """Return True only when the notice title identifies maintenance."""
+    title = item.get("title", "")
+    return bool(re.search(r"メンテナンス|maintenance", title, flags=re.IGNORECASE))
+
+
 def item_key(item):
     return hashlib.sha256(item["url"].encode("utf-8")).hexdigest()
 
@@ -215,7 +221,10 @@ def test_latest():
     try:
         items = collect_notices(page)
         items.sort(key=lambda item: (item["date"], item["url"]), reverse=True)
-        item = items[0]
+        maintenance_items = [item for item in items if is_maintenance_notice(item)]
+        if not maintenance_items:
+            raise RuntimeError("No maintenance notices found in the latest notice list.")
+        item = maintenance_items[0]
         body = get_body(page, item["url"])
         translated = translate_english_to_japanese(body)
         report = (
@@ -264,8 +273,16 @@ def main():
             return
 
         previous = set(state.get("notices", []))
-        new_items = [item for item in items if item_key(item) not in previous]
+        new_items = [
+            item for item in items
+            if item_key(item) not in previous and is_maintenance_notice(item)
+        ]
         new_items.sort(key=lambda item: (item["date"], item["url"]))
+        log.info(
+            "Maintenance filter: %d/%d new notice(s) selected.",
+            len(new_items),
+            sum(1 for item in items if item_key(item) not in previous),
+        )
         for item in new_items:
             try:
                 body = get_body(page, item["url"])
