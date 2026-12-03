@@ -104,7 +104,7 @@ def resolve_detail_url(page, row):
         raise RuntimeError("Could not find notice link in rendered list: " + row["title"])
     try:
         anchors.nth(matches[0]["index"]).click()
-        page.wait_for_url(re.compile(r"/notice/32/\\d+/?$"), timeout=12000)
+        page.wait_for_url(re.compile(r"/notice/32/\d+/?$"), timeout=12000)
     except PlaywrightTimeoutError as exc:
         raise RuntimeError(
             "Click did not navigate to /notice/32/{noticeId} for: " + row["title"]
