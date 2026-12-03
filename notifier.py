@@ -10,6 +10,7 @@ from pathlib import Path
 
 import requests
 from dotenv import load_dotenv
+from translator import translate_english_to_japanese
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
@@ -205,15 +206,24 @@ def test_latest():
         items.sort(key=lambda item: (item["date"], item["url"]), reverse=True)
         item = items[0]
         body = get_body(page, item["url"])
+        translated = translate_english_to_japanese(body)
         report = (
-            "# WithHive latest notice — scraper test\n\n"
+            "# WithHive latest notice — scraper + translation test\n\n"
             f"- Parsed notices: **{len(items)}**\n"
             f"- Date: **{item['date']}**\n"
             f"- Title: **{item['title']}**\n"
             f"- URL: {item['url']}\n\n"
-            "## Body\n\n"
-            f"{body}\n"
+            "## English\n\n"
+            f"{body}\n\n"
+            "## 日本語訳（Argos Translate）\n\n"
+            f"{translated}\n"
         )
+        if os.getenv("TEST_POST_TO_DISCORD", "").lower() == "true":
+            post(
+                f"🧪 **翻訳テスト投稿**\n**{item['title']}**\n掲載日: {item['date']}\n{item['url']}\n\n"
+                f"**English**\n{body}\n\n**日本語訳（Argos Translate）**\n{translated}"
+            )
+            log.info("Posted latest notice translation test to Discord.")
         print(report)
         summary_path = os.getenv("GITHUB_STEP_SUMMARY")
         if summary_path:
@@ -251,8 +261,10 @@ def main():
             except Exception as exc:
                 log.exception("Could not fetch notice body: %s", item["url"])
                 body = "(本文を取得できませんでした: " + str(exc)[:300] + ")"
+            translated = translate_english_to_japanese(body)
             post(
-                f'**{item["title"]}**\n掲載日: {item["date"]}\n{item["url"]}\n\n{body}'
+                f'**{item["title"]}**\n掲載日: {item["date"]}\n{item["url"]}\n\n'
+                f'**English**\n{body}\n\n**日本語訳（Argos Translate）**\n{translated}'
             )
             log.info("Posted: %s", item["title"])
         save_state(items)
