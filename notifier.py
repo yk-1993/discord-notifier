@@ -195,8 +195,19 @@ def save_state(items):
 def post(content):
     if not WEBHOOK:
         raise RuntimeError("DISCORD_WEBHOOK_URL is not configured")
-    response = requests.post(WEBHOOK, json={"content": content[:1950]}, timeout=30)
-    response.raise_for_status()
+    # Discord limits message content to 2000 characters. Send long bilingual
+    # notices as consecutive messages instead of silently truncating Japanese.
+    remaining = content.strip()
+    while remaining:
+        if len(remaining) <= 1900:
+            chunk, remaining = remaining, ""
+        else:
+            split_at = remaining.rfind("\\n", 0, 1900)
+            if split_at < 900:
+                split_at = 1900
+            chunk, remaining = remaining[:split_at].strip(), remaining[split_at:].strip()
+        response = requests.post(WEBHOOK, json={"content": chunk}, timeout=30)
+        response.raise_for_status()
 
 
 def test_latest():
