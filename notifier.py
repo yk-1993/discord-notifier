@@ -7,145 +7,169 @@ import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urljoin, urlparse
 
 import requests
-from bs4 import BeautifulSoup
 from dotenv import load_dotenv
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+from playwright.sync_api import sync_playwright
 
 load_dotenv()
 
 PAGE = "https://www.withhive.com/notice/game/32"
 GAME_ID = 32
-DETAIL_BASE = "https://www.withhive.com/notice"
 STATE = Path(os.getenv("STATE_PATH", "state.json"))
 WEBHOOK = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
-SESSION = requests.Session()
-SESSION.headers.update({
-    "User-Agent": "Mozilla/5.0 (compatible; WithHiveDiscordNotifier/1.0)",
-    "Accept-Language": "ja,en;q=0.9,ko;q=0.8",
-})
+USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("notifier")
 
 
-def clean(node):
-    return re.sub(r"\s+", " ", node.get_text(" ", strip=True)).strip()
+def clean(value):
+    return re.sub(r"\s+", " ", value or "").strip()
 
 
-def fetch(url):
-    response = SESSION.get(url, timeout=30)
-    response.raise_for_status()
-    response.encoding = response.apparent_encoding or response.encoding
-    return BeautifulSoup(response.text, "html.parser")
-
-
-def date_from(value):
-    match = re.search(r"(20\d{2})[.年/-]\s*(\d{1,2})[.月/-]\s*(\d{1,2})", value)
-    if match:
-        return f"{int(match[1]):04d}-{int(match[2]):02d}-{int(match[3]):02d}"
-    return value[:40]
-
-
-def ancestor_nodes(node, limit=7):
-    current = node
-    for _ in range(limit):
-        if current is None:
-            break
-        yield current
-        current = current.parent
-
-
-def notice_id_from(anchor):
-    # WithHive renders list links as javascript:void(0); the detail ID is
-    # carried by onclick/data attributes on the link or its surrounding row.
-    values = []
-    for node in ancestor_nodes(anchor):
-        for key, value in getattr(node, "attrs", {}).items():
-            if key == "href":
-                continue
-            if isinstance(value, list):
-                value = " ".join(str(part) for part in value)
-            values.append(f"{key}={value}")
-    joined = " ".join(values)
-
-    route = re.search(r"/notice/\d+/(\d+)", joined)
-    if route:
-        return route.group(1)
-
-    keyed = re.search(
-        r"(?:notice[_-]?(?:no|id|seq)|(?:no|id|seq|idx))\D{0,12}(\d{4,})",
-        joined,
-        re.IGNORECASE,
+def open_browser():
+    playwright = sync_playwright().start()
+    browser = playwright.chromium.launch(headless=True)
+    context = browser.new_context(
+        user_agent=USER_AGENT,
+        locale="ja-JP",
+        viewport={"width": 1440, "height": 1100},
     )
-    if keyed:
-        return keyed.group(1)
-
-    # Common onclick forms pass the notice number as a numeric argument.
-    candidates = re.findall(r"(?<!\d)(\d{4,})(?!\d)", joined)
-    return candidates[-1] if candidates else None
+    page = context.new_page()
+    page.set_default_timeout(15000)
+    return playwright, browser, context, page
 
 
-def parse_list(soup):
-    found = {}
-    for anchor in soup.select("a"):
-        title = clean(anchor)
-        if not title or len(title) > 300:
-            continue
-
-        context = ""
-        for node in ancestor_nodes(anchor, 9):
-            context = clean(node)
-            if re.search(r"20\d{2}[.年/-]\s*\d{1,2}[.月/-]\s*\d{1,2}", context):
-                break
+def listing_rows(page):
+    page.goto(PAGE, wait_until="domcontentloaded", timeout=60000)
+    page.wait_for_timeout(2500)
+    rows = page.locator("a").evaluate_all("""anchors => {
+      const dateRe = /20\\d{2}[-./年]\\s*\\d{1,2}[-./月]\\s*\\d{1,2}/;
+      const result = [];
+      anchors.forEach((a, index) => {
+        const title = (a.innerText || a.textContent || "").replace(/\\s+/g, " ").trim();
+        if (!title || title.length > 300) return;
+        let node = a;
+        let rowText = "";
+        for (let depth = 0; node && depth < 10; depth++, node = node.parentElement) {
+          const text = (node.innerText || "").replace(/\\s+/g, " ").trim();
+          if (dateRe.test(text)) {
+            rowText = text;
+            break;
+          }
+        }
+        const match = rowText.match(dateRe);
+        if (!match) return;
+        result.push({title, dateText: match[0], index});
+      });
+      return result;
+    }""")
+    # De-duplicate repeated title links, retaining the first visible row.
+    unique = {}
+    for row in rows:
+        title = clean(row["title"])
         date_match = re.search(
-            r"20\d{2}[.年/-]\s*\d{1,2}[.月/-]\s*\d{1,2}", context
+            r"(20\d{2})[-./年]\s*(\d{1,2})[-./月]\s*(\d{1,2})",
+            row["dateText"],
         )
         if not date_match:
             continue
-
-        href = (anchor.get("href") or "").strip()
-        match = re.search(r"/notice/(\d+)/(\d+)", href)
-        if match:
-            game_id, notice_id = match.groups()
-        else:
-            notice_id = notice_id_from(anchor)
-            game_id = str(GAME_ID)
-
-        if not notice_id:
-            log.debug("Skipping dated link without notice ID: %s", title)
-            continue
-
-        url = f"{DETAIL_BASE}/{game_id}/{notice_id}"
-        found[url] = {
+        date = f"{int(date_match[1]):04d}-{int(date_match[2]):02d}-{int(date_match[3]):02d}"
+        unique.setdefault((title, date), {
             "title": title,
-            "url": url,
-            "date": date_from(date_match.group(0)),
-        }
+            "date": date,
+            "anchor_index": row["index"],
+        })
+    return list(unique.values())
 
-    return list(found.values())
+
+def resolve_detail_url(page, row):
+    # The list uses javascript:void(0) links. Clicking is the authoritative
+    # way to trigger WithHive's own route handler and reveal its notice ID.
+    page.goto(PAGE, wait_until="domcontentloaded", timeout=60000)
+    page.wait_for_timeout(1200)
+    anchors = page.locator("a")
+    matches = anchors.evaluate_all("""(els, wanted) => {
+      const normalize = s => (s || "").replace(/\\s+/g, " ").trim();
+      return els.map((a, index) => ({
+        index,
+        title: normalize(a.innerText || a.textContent)
+      })).filter(x => x.title === wanted);
+    }""", row["title"])
+    if not matches:
+        raise RuntimeError("Could not find notice link in rendered list: " + row["title"])
+    try:
+        anchors.nth(matches[0]["index"]).click()
+        page.wait_for_url(re.compile(r"/notice/32/\\d+/?$"), timeout=12000)
+    except PlaywrightTimeoutError as exc:
+        raise RuntimeError(
+            "Click did not navigate to /notice/32/{noticeId} for: " + row["title"]
+        ) from exc
+    url = page.url.rstrip("/")
+    if not re.search(r"/notice/32/\d+$", url):
+        raise RuntimeError("Unexpected detail URL after click: " + url)
+    return url
 
 
-def get_body(url):
-    soup = fetch(url)
-    selectors = (
+def collect_notices(page):
+    rows = listing_rows(page)
+    if not rows:
+        raise RuntimeError(
+            "No dated notice rows found in the rendered page. "
+            "The site may have shown a security check or changed its layout."
+        )
+    items = []
+    failures = []
+    for row in rows:
+        try:
+            url = resolve_detail_url(page, row)
+            items.append({
+                "title": row["title"],
+                "date": row["date"],
+                "url": url,
+            })
+            log.info("Resolved notice: %s -> %s", row["title"], url)
+        except Exception as exc:
+            failures.append(f'{row["title"]}: {exc}')
+            log.warning("Could not resolve notice URL: %s", failures[-1])
+    if not items:
+        raise RuntimeError("Could not resolve any notice detail URLs. " + "; ".join(failures[:3]))
+    if failures:
+        log.warning("Resolved %d notices; %d links failed.", len(items), len(failures))
+    return items
+
+
+def get_body(page, url):
+    page.goto(url, wait_until="domcontentloaded", timeout=60000)
+    page.wait_for_timeout(1000)
+    selectors = [
         ".view-content", ".board-view-content", ".notice-content",
         ".detail-content", ".notice_view", ".view_wrap", ".contents",
         "article", "main",
-    )
+    ]
     candidates = []
     for selector in selectors:
-        for node in soup.select(selector):
-            text = clean(node)
-            if len(text) > 30:
+        locator = page.locator(selector)
+        for index in range(min(locator.count(), 8)):
+            text = clean(locator.nth(index).inner_text())
+            if len(text) > 40:
                 candidates.append(text)
     if candidates:
-        return max(candidates, key=len)[:12000]
-
-    for node in soup.select("script,style,nav,header,footer,aside"):
-        node.decompose()
-    candidates = [clean(node) for node in soup.select("div,section") if len(clean(node)) > 60]
-    return (max(candidates, key=len) if candidates else clean(soup.body or soup))[:12000]
+        body = max(candidates, key=len)
+    else:
+        body = page.locator("body").inner_text()
+        for marker in ("개인정보", "Copyright ©"):
+            if marker in body:
+                body = body.split(marker, 1)[0]
+        body = clean(body)
+    # Avoid returning a generic security/interstitial page as notice content.
+    if len(body) < 40 or "Please select the checkbox" in body:
+        raise RuntimeError("Detail page did not contain readable notice text: " + url)
+    return body[:12000]
 
 
 def item_key(item):
@@ -170,72 +194,82 @@ def save_state(items):
 def post(content):
     if not WEBHOOK:
         raise RuntimeError("DISCORD_WEBHOOK_URL is not configured")
-    response = SESSION.post(WEBHOOK, json={"content": content[:1950]}, timeout=30)
+    response = requests.post(WEBHOOK, json={"content": content[:1950]}, timeout=30)
     response.raise_for_status()
 
 
 def test_latest():
-    items = parse_list(fetch(PAGE))
-    if not items:
-        raise RuntimeError(
-            "No notices parsed. Could not extract detail IDs from list links; "
-            "inspect the page's onclick/data attributes."
+    playwright, browser, context, page = open_browser()
+    try:
+        items = collect_notices(page)
+        items.sort(key=lambda item: (item["date"], item["url"]), reverse=True)
+        item = items[0]
+        body = get_body(page, item["url"])
+        report = (
+            "# WithHive latest notice — scraper test\n\n"
+            f"- Parsed notices: **{len(items)}**\n"
+            f"- Date: **{item['date']}**\n"
+            f"- Title: **{item['title']}**\n"
+            f"- URL: {item['url']}\n\n"
+            "## Body\n\n"
+            f"{body}\n"
         )
-    items.sort(key=lambda entry: (entry["date"], entry["url"]), reverse=True)
-    item = items[0]
-    body = get_body(item["url"])
-    if not body:
-        raise RuntimeError(f"Detail page returned no readable body: {item['url']}")
-    report = (
-        "# WithHive latest notice — scraper test\n\n"
-        f"- Parsed notices: **{len(items)}**\n"
-        f"- Date: **{item['date']}**\n"
-        f"- Title: **{item['title']}**\n"
-        f"- URL: {item['url']}\n\n"
-        "## Body\n\n"
-        f"{body}\n"
-    )
-    print(report)
-    summary_path = os.getenv("GITHUB_STEP_SUMMARY")
-    if summary_path:
-        with open(summary_path, "a", encoding="utf-8") as summary:
-            summary.write(report)
-    log.info("Latest notice test passed; parsed %d notice(s).", len(items))
+        print(report)
+        summary_path = os.getenv("GITHUB_STEP_SUMMARY")
+        if summary_path:
+            with open(summary_path, "a", encoding="utf-8") as summary:
+                summary.write(report)
+        log.info("Latest notice test passed; parsed %d notice(s).", len(items))
+    finally:
+        context.close()
+        browser.close()
+        playwright.stop()
 
 
 def main():
     if not WEBHOOK:
         raise RuntimeError("DISCORD_WEBHOOK_URL is not configured")
-    items = parse_list(fetch(PAGE))
-    if not items:
-        raise RuntimeError("No notices parsed; refusing to overwrite state.")
-    items.sort(key=lambda item: (item["date"], item["url"]), reverse=True)
-    state = load_state()
-    if not state.get("initialized"):
-        log.info("Baseline initialized with %d existing notices; no historical notifications sent.", len(items))
+    playwright, browser, context, page = open_browser()
+    try:
+        items = collect_notices(page)
+        items.sort(key=lambda item: (item["date"], item["url"]), reverse=True)
+        state = load_state()
+        if not state.get("initialized"):
+            log.info(
+                "Baseline initialized with %d existing notices; no historical notifications sent.",
+                len(items),
+            )
+            save_state(items)
+            return
+
+        previous = set(state.get("notices", []))
+        new_items = [item for item in items if item_key(item) not in previous]
+        new_items.sort(key=lambda item: (item["date"], item["url"]))
+        for item in new_items:
+            try:
+                body = get_body(page, item["url"])
+            except Exception as exc:
+                log.exception("Could not fetch notice body: %s", item["url"])
+                body = "(本文を取得できませんでした: " + str(exc)[:300] + ")"
+            post(
+                f'**{item["title"]}**\n掲載日: {item["date"]}\n{item["url"]}\n\n{body}'
+            )
+            log.info("Posted: %s", item["title"])
         save_state(items)
-        return
-
-    previous = set(state.get("notices", []))
-    new_items = [item for item in items if item_key(item) not in previous]
-    new_items.sort(key=lambda item: (item["date"], item["url"]))
-    for item in new_items:
-        try:
-            body = get_body(item["url"])
-        except requests.RequestException as exc:
-            log.warning("Detail fetch failed for %s: %s", item["url"], exc)
-            body = "(本文を取得できませんでした)"
-        post(f'**{item["title"]}**\n掲載日: {item["date"]}\n{item["url"]}\n\n{body}')
-        log.info("Posted: %s", item["title"])
-
-    save_state(items)
-    log.info("Checked %d notices; sent %d new notice(s).", len(items), len(new_items))
+        log.info("Checked %d notices; sent %d new notice(s).", len(items), len(new_items))
+    finally:
+        context.close()
+        browser.close()
+        playwright.stop()
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--test-latest", action="store_true",
-                        help="Print the latest live notice and add it to the GitHub Actions job summary.")
+    parser.add_argument(
+        "--test-latest",
+        action="store_true",
+        help="Print the latest live notice and add it to the GitHub Actions job summary.",
+    )
     args = parser.parse_args()
     try:
         if args.test_latest:
@@ -246,7 +280,10 @@ if __name__ == "__main__":
         log.exception("Monitor/test failed")
         if WEBHOOK and not args.test_latest:
             try:
-                post(f"⚠️ WithHive通知監視でエラーが発生しました。\n`{type(exc).__name__}: {str(exc)[:1000]}`")
+                post(
+                    "⚠️ WithHive通知監視でエラーが発生しました。\n"
+                    f"`{type(exc).__name__}: {str(exc)[:1000]}`"
+                )
             except Exception:
                 log.exception("Discord error notification failed")
         raise
