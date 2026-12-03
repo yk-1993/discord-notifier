@@ -51,3 +51,14 @@ python notifier.py --test-latest
 ```
 
 The scraper deliberately fails rather than overwriting state if it cannot resolve notice links. Verify the latest-notice output against the live page.
+
+
+## English-to-Japanese translation
+
+Notices are translated locally with Argos Translate and posted with the English
+original followed by the Japanese translation. The English-to-Japanese model is
+downloaded automatically on the first run and cached by GitHub Actions.
+
+The scraper test workflow includes a `post_to_discord` manual input (default:
+false). A one-time push-triggered Discord test is also supported by a commit
+message containing `[discord-test]`.
