@@ -32,6 +32,21 @@ def clean(value):
     return re.sub(r"\s+", " ", value or "").strip()
 
 
+def clean_body(value):
+    """Normalize whitespace while retaining paragraph and line breaks."""
+    lines = [
+        re.sub(r"[ \t]+", " ", line).strip()
+        for line in (value or "").replace("\r", "").split("\n")
+    ]
+    output = []
+    for line in lines:
+        if line:
+            output.append(line)
+        elif output and output[-1] != "":
+            output.append("")
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(output)).strip()
+
+
 def open_browser():
     playwright = sync_playwright().start()
     browser = playwright.chromium.launch(headless=True)
