@@ -304,27 +304,27 @@ def simulate_new():
         body = get_body(page, url)
         translated = translate_english_to_japanese(body)
         message = (
-            f'**{row["title"]}**\\n掲載日: {row["date"]}\\n{url}\\n\\n'
-            f'**English**\\n{body}\\n\\n**日本語訳**\\n{translated}'
+            f'**{row["title"]}**\n掲載日: {row["date"]}\n{url}\n\n'
+            f'**English**\n{body}\n\n**日本語訳**\n{translated}'
         )
         report = (
-            "# WithHive new-notice simulation\\n\\n"
-            "- Production state: **not read or modified**\\n"
-            f"- Date: **{row['date']}**\\n"
-            f"- Title: **{row['title']}**\\n"
-            f"- URL: {url}\\n\\n"
-            "## English\\n\\n"
-            f"{body}\\n\\n"
-            "## 日本語訳\\n\\n"
-            f"{translated}\\n"
+            "# WithHive new-notice simulation\n\n"
+            "- Production state: **not read or modified**\n"
+            f"- Date: **{row['date']}**\n"
+            f"- Title: **{row['title']}**\n"
+            f"- URL: {url}\n\n"
+            "## English\n\n"
+            f"{body}\n\n"
+            "## 日本語訳\n\n"
+            f"{translated}\n"
         )
         if os.getenv("SIMULATION_POST_TO_DISCORD", "").lower() == "true":
             post(message)
             log.info("Simulation notice posted to Discord.")
-            report += "\\n- Discord: **posted**\\n"
+            report += "\n- Discord: **posted**\n"
         else:
             log.info("Discord posting skipped (dry run).")
-            report += "\\n- Discord: **dry run; not posted**\\n"
+            report += "\n- Discord: **dry run; not posted**\n"
         print(report)
         summary_path = os.getenv("GITHUB_STEP_SUMMARY")
         if summary_path:
