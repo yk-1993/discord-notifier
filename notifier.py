@@ -252,30 +252,49 @@ def test_latest():
         items = collect_notices(page)
         items.sort(key=lambda item: (item["date"], item["url"]), reverse=True)
         maintenance_items = [item for item in items if is_maintenance_notice(item)]
-        if not maintenance_items:
-            raise RuntimeError("No maintenance notices found in the latest notice list.")
-        item = maintenance_items[0]
-        body = get_body(page, item["url"])
-        translated = translate_english_to_japanese(body)
+        other_items = [item for item in items if not is_maintenance_notice(item)]
+        selected = []
+        if maintenance_items:
+            selected.append((maintenance_items[0], WEBHOOK_MAINTENANCE, "maintenance"))
+        if other_items:
+            selected.append((other_items[0], WEBHOOK_OTHER, "other"))
+        if not selected:
+            raise RuntimeError("No notices found in the latest notice list.")
+
+        reports = []
+        for item, webhook_url, channel in selected:
+            body = get_body(page, item["url"])
+            translated = translate_english_to_japanese(body)
+            report = (
+                f"## {channel.title()} channel test\n\n"
+                f"- Date: **{item['date']}**\n"
+                f"- Title: **{item['title']}**\n"
+                f"- URL: {item['url']}\n"
+                f"- Category: **{item['category']}**\n\n"
+                f"### English\n\n{body}\n\n"
+                f"### 日本語訳\n\n{translated}\n"
+            )
+            reports.append(report)
+            if os.getenv("TEST_POST_TO_DISCORD", "").lower() == "true":
+                post(
+                    f"🧪 **取得テスト投稿（{item['category']}）**\n"
+                    f"**{item['title']}**\n掲載日: {item['date']}\n{item['url']}\n\n"
+                    f"**English**\n{body}\n\n**日本語訳（Argos Translate）**\n{translated}",
+                    webhook_url,
+                )
+                log.info("Posted latest %s notice test to Discord.", channel)
+
         report = (
             "# WithHive latest notice — scraper + translation test\n\n"
             f"- Parsed notices: **{len(items)}**\n"
-            f"- Date: **{item['date']}**\n"
-            f"- Title: **{item['title']}**\n"
-            f"- URL: {item['url']}\n"
-            f"- Category: **{item['category']}**\n\n"
-            "## English\n\n"
-            f"{body}\n\n"
-            "## 日本語訳\n\n"
-            f"{translated}\n"
+            f"- Maintenance sample: **{'found' if maintenance_items else 'not found'}**\n"
+            f"- Other-category sample: **{'found' if other_items else 'not found'}**\n\n"
+            + "\n".join(reports)
         )
         if os.getenv("TEST_POST_TO_DISCORD", "").lower() == "true":
-            post(
-                f"🧪 **取得テスト投稿**\n**{item['title']}**\n掲載日: {item['date']}\n{item['url']}\n\n"
-                f"**English**\n{body}\n\n**日本語訳（Argos Translate）**\n{translated}",
-                WEBHOOK_MAINTENANCE,
-            )
-            log.info("Posted latest notice translation test to Discord.")
+            report += "\n- Discord: **posted to each available category channel**\n"
+        else:
+            report += "\n- Discord: **dry run; not posted**\n"
         print(report)
         summary_path = os.getenv("GITHUB_STEP_SUMMARY")
         if summary_path:
@@ -288,9 +307,8 @@ def test_latest():
         playwright.stop()
 
 
-
 def simulate_new():
-    """Run the new-notice pipeline against a live maintenance notice without touching production state."""
+    """Exercise both category webhook routes without touching production state."""
     playwright, browser, context, page = open_browser()
     try:
         rows = listing_rows(page)
@@ -298,35 +316,62 @@ def simulate_new():
             row for row in rows
             if clean(row.get("category", "")) == "メンテナンス"
         ]
+        other_rows = [
+            row for row in rows
+            if clean(row.get("category", "")) != "メンテナンス"
+        ]
         if not maintenance_rows:
             raise RuntimeError("No maintenance notices found for new-notice simulation.")
-        row = max(maintenance_rows, key=lambda value: value["date"])
-        log.info("Simulating a new notice: %s (%s)", row["title"], row["date"])
-        url = resolve_detail_url(page, row)
-        body = get_body(page, url)
-        translated = translate_english_to_japanese(body)
-        message = (
-            f'**{row["title"]}**\n掲載日: {row["date"]}\n{url}\n\n'
-            f'**English**\n{body}\n\n**日本語訳（Argos Translate）**\n{translated}'
+
+        maintenance_row = max(maintenance_rows, key=lambda value: value["date"])
+        # Use a real non-maintenance notice when available. If the live list has
+        # none, reuse the maintenance article as clearly labelled routing-test data.
+        other_row = (
+            max(other_rows, key=lambda value: value["date"])
+            if other_rows else {
+                **maintenance_row,
+                "category": "その他（Webhookルートテスト）",
+            }
         )
-        report = (
-            "# WithHive new-notice simulation\n\n"
-            "- Production state: **not read or modified**\n"
-            f"- Date: **{row['date']}**\n"
-            f"- Title: **{row['title']}**\n"
-            f"- URL: {url}\n\n"
-            "## English\n\n"
-            f"{body}\n\n"
-            "## 日本語訳\n\n"
-            f"{translated}\n"
-        )
-        if os.getenv("SIMULATION_POST_TO_DISCORD", "").lower() == "true":
-            post(message, WEBHOOK_MAINTENANCE)
-            log.info("Simulation notice posted to Discord.")
-            report += "\n- Discord: **posted**\n"
-        else:
-            log.info("Discord posting skipped (dry run).")
-            report += "\n- Discord: **dry run; not posted**\n"
+
+        samples = [
+            (maintenance_row, WEBHOOK_MAINTENANCE, "maintenance"),
+            (other_row, WEBHOOK_OTHER, "other"),
+        ]
+        reports = [
+            "# WithHive two-channel notification simulation\n\n",
+            "- Production state: **not read or modified**\n",
+        ]
+        for row, webhook_url, channel in samples:
+            url = resolve_detail_url(page, row)
+            body = get_body(page, url)
+            translated = translate_english_to_japanese(body)
+            simulated_category = row["category"]
+            message = (
+                f'🧪 **通知シミュレーション（{simulated_category}）**\n'
+                f'**{row["title"]}**\n掲載日: {row["date"]}\n{url}\n'
+                f'カテゴリ: {simulated_category}\n\n'
+                f'**English**\n{body}\n\n'
+                f'**日本語訳（Argos Translate）**\n{translated}'
+            )
+            reports.append(
+                f"## {channel.title()} channel\n\n"
+                f"- Category: **{simulated_category}**\n"
+                f"- Date: **{row['date']}**\n"
+                f"- Title: **{row['title']}**\n"
+                f"- URL: {url}\n\n"
+                f"### English\n\n{body}\n\n"
+                f"### 日本語訳\n\n{translated}\n"
+            )
+            if os.getenv("SIMULATION_POST_TO_DISCORD", "").lower() == "true":
+                post(message, webhook_url)
+                log.info("Simulation notice posted to %s channel.", channel)
+                reports.append("- Discord: **posted**\n")
+            else:
+                log.info("Discord posting skipped for %s channel (dry run).", channel)
+                reports.append("- Discord: **dry run; not posted**\n")
+
+        report = "\n".join(reports)
         print(report)
         summary_path = os.getenv("GITHUB_STEP_SUMMARY")
         if summary_path:
@@ -336,7 +381,6 @@ def simulate_new():
         context.close()
         browser.close()
         playwright.stop()
-
 
 def main():
     if not WEBHOOK_MAINTENANCE or not WEBHOOK_OTHER:
