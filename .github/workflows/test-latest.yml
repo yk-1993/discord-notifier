@@ -11,6 +11,7 @@ on:
   push:
     paths:
       - "notifier.py"
+      - "translator.py"
       - ".github/workflows/test-latest.yml"
       - "requirements.txt"
 
