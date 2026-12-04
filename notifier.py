@@ -371,8 +371,8 @@ def main():
             ]
             previous_url_keys.update(current_url_keys)
         else:
-            # The list already exposes category/title/date. Only open details for
-            # newly listed maintenance rows, not every old notice on each poll.
+            # The list exposes category/title/date. Open details only for new rows,
+            # regardless of category; existing notices remain untouched.
             candidates = [row for row in rows if row_key(row) not in previous_row_keys]
             new_items = []
             for row in candidates:
@@ -388,10 +388,10 @@ def main():
                     processed_row_keys.add(row_key(row))
                     previous_url_keys.add(item_key(item))
                 except Exception:
-                    log.exception("Could not resolve new maintenance notice: %s", row["title"])
+                    log.exception("Could not resolve new notice: %s", row["title"])
 
         new_items.sort(key=lambda item: (item["date"], item["url"]))
-        log.info("Maintenance filter: %d new notice(s) selected.", len(new_items))
+        log.info("New notices selected across all categories: %d.", len(new_items))
         for item in new_items:
             try:
                 body = get_body(page, item["url"])
