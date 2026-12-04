@@ -1,0 +1,42 @@
+name: WithHive latest notice scraper test
+
+on:
+  workflow_dispatch:
+    inputs:
+      post_to_discord:
+        description: "Post the latest English notice to Discord"
+        required: false
+        type: boolean
+        default: false
+  push:
+    paths:
+      - "notifier.py"
+      - ".github/workflows/test-latest.yml"
+      - "requirements.txt"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: withhive-latest-notice-test
+  cancel-in-progress: false
+
+jobs:
+  test-latest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+      - name: Install Chromium
+        run: python -m playwright install --with-deps chromium
+      - name: Fetch and display the latest notice
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          TEST_POST_TO_DISCORD: ${{ github.event_name == 'workflow_dispatch' && inputs.post_to_discord || contains(github.event.head_commit.message, '[discord-test]') }}
+        run: python notifier.py --test-latest
