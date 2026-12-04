@@ -10,7 +10,6 @@ from pathlib import Path
 
 import requests
 from dotenv import load_dotenv
-from translator import translate_english_to_japanese
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
@@ -255,7 +254,6 @@ def test_latest():
             raise RuntimeError("No maintenance notices found in the latest notice list.")
         item = maintenance_items[0]
         body = get_body(page, item["url"])
-        translated = translate_english_to_japanese(body)
         report = (
             "# WithHive latest notice — scraper + translation test\n\n"
             f"- Parsed notices: **{len(items)}**\n"
@@ -265,12 +263,11 @@ def test_latest():
             f"- Category: **{item['category']}**\n\n"
             "## English\n\n"
             f"{body}\n\n"
-            "## 日本語訳\n\n"
-            f"{translated}\n"
+
         )
         if os.getenv("TEST_POST_TO_DISCORD", "").lower() == "true":
             post(
-                f"🧪 **翻訳テスト投稿**\n**{item['title']}**\n掲載日: {item['date']}\n{item['url']}\n\n"
+                f"🧪 **取得テスト投稿**\n**{item['title']}**\n掲載日: {item['date']}\n{item['url']}\n\n"
                 f"**English**\n{body}\n\n**日本語訳**\n{translated}"
             )
             log.info("Posted latest notice translation test to Discord.")
@@ -279,7 +276,7 @@ def test_latest():
         if summary_path:
             with open(summary_path, "a", encoding="utf-8") as summary:
                 summary.write(report)
-        log.info("Latest notice test passed; parsed %d notice(s).", len(items))
+        log.info("Latest notice scraper test passed; parsed %d notice(s).", len(items))
     finally:
         context.close()
         browser.close()
@@ -302,10 +299,9 @@ def simulate_new():
         log.info("Simulating a new notice: %s (%s)", row["title"], row["date"])
         url = resolve_detail_url(page, row)
         body = get_body(page, url)
-        translated = translate_english_to_japanese(body)
         message = (
             f'**{row["title"]}**\n掲載日: {row["date"]}\n{url}\n\n'
-            f'**English**\n{body}\n\n**日本語訳**\n{translated}'
+            f'**English**\n{body}'
         )
         report = (
             "# WithHive new-notice simulation\n\n"
@@ -315,8 +311,7 @@ def simulate_new():
             f"- URL: {url}\n\n"
             "## English\n\n"
             f"{body}\n\n"
-            "## 日本語訳\n\n"
-            f"{translated}\n"
+
         )
         if os.getenv("SIMULATION_POST_TO_DISCORD", "").lower() == "true":
             post(message)
@@ -400,10 +395,9 @@ def main():
             except Exception as exc:
                 log.exception("Could not fetch notice body: %s", item["url"])
                 body = "(本文を取得できませんでした: " + str(exc)[:300] + ")"
-            translated = translate_english_to_japanese(body)
-            post(
+                post(
                 f'**{item["title"]}**\n掲載日: {item["date"]}\n{item["url"]}\n\n'
-                f'**English**\n{body}\n\n**日本語訳**\n{translated}'
+                f'**English**\n{body}'
             )
             log.info("Posted: %s", item["title"])
 
