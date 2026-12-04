@@ -4,14 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       post_to_discord:
-        description: "Post the latest translated notice to Discord"
+        description: "Post the latest English notice to Discord"
         required: false
         type: boolean
         default: false
   push:
     paths:
       - "notifier.py"
-      - "translator.py"
       - ".github/workflows/test-latest.yml"
       - "requirements.txt"
 
@@ -34,14 +33,9 @@ jobs:
           cache: pip
       - name: Install Python dependencies
         run: pip install -r requirements.txt
-      - name: Cache Argos Translate model
-        uses: actions/cache@v4
-        with:
-          path: ~/.local/share/argos-translate
-          key: argos-en-ja-${{ runner.os }}-v1
       - name: Install Chromium
         run: python -m playwright install --with-deps chromium
-      - name: Fetch, translate, and display the latest notice
+      - name: Fetch and display the latest notice
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           TEST_POST_TO_DISCORD: ${{ github.event_name == 'workflow_dispatch' && inputs.post_to_discord || contains(github.event.head_commit.message, '[discord-test]') }}
