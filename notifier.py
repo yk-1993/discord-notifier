@@ -395,8 +395,8 @@ def main():
                 log.exception("Could not fetch notice body: %s", item["url"])
                 body = "(本文を取得できませんでした: " + str(exc)[:300] + ")"
             post(
-                f'**{item["title"]}**\\n掲載日: {item["date"]}\\n{item["url"]}\\n\\n'
-                f'**English**\\n{body}'
+                f'**{item["title"]}**\n掲載日: {item["date"]}\n{item["url"]}\n\n'
+                f'**English**\n{body}'
             )
             log.info("Posted: %s", item["title"])
 
