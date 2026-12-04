@@ -197,6 +197,15 @@ def is_maintenance_notice(item):
     return clean(item.get("category", "")) == "メンテナンス"
 
 
+def row_key(row):
+    identity = "\\0".join((
+        clean(row.get("date", "")),
+        clean(row.get("title", "")),
+        clean(row.get("category", "")),
+    ))
+    return hashlib.sha256(identity.encode("utf-8")).hexdigest()
+
+
 def item_key(item):
     return hashlib.sha256(item["url"].encode("utf-8")).hexdigest()
 
@@ -208,11 +217,13 @@ def load_state():
         return {"initialized": False, "notices": []}
 
 
-def save_state(items):
+def save_state(rows, row_keys, url_keys):
     STATE.write_text(json.dumps({
         "initialized": True,
         "updated_at": datetime.now(timezone.utc).isoformat(),
-        "notices": [item_key(item) for item in items],
+        "row_keys": sorted(set(row_keys)),
+        # Retained for one-time migration from the previous URL-hash state format.
+        "notices": sorted(set(url_keys)),
     }, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
@@ -280,43 +291,75 @@ def main():
         raise RuntimeError("DISCORD_WEBHOOK_URL is not configured")
     playwright, browser, context, page = open_browser()
     try:
-        items = collect_notices(page)
-        items.sort(key=lambda item: (item["date"], item["url"]), reverse=True)
+        rows = listing_rows(page)
         state = load_state()
         if not state.get("initialized"):
             log.info(
                 "Baseline initialized with %d existing notices; no historical notifications sent.",
-                len(items),
+                len(rows),
             )
-            save_state(items)
+            save_state(rows, [row_key(row) for row in rows], [])
             return
 
-        previous = set(state.get("notices", []))
-        new_items = [
-            item for item in items
-            if item_key(item) not in previous and is_maintenance_notice(item)
-        ]
+        previous_row_keys = set(state.get("row_keys", []))
+        previous_url_keys = set(state.get("notices", []))
+        processed_row_keys = set(previous_row_keys)
+
+        if "row_keys" not in state:
+            # One-time compatibility migration from the old URL-hash state format.
+            log.info("Migrating legacy state; resolving the current notice list once.")
+            items = collect_notices(page)
+            current_url_keys = {item_key(item) for item in items}
+            processed_row_keys.update(row_key(row) for row in rows)
+            new_items = [
+                item for item in items
+                if item_key(item) not in previous_url_keys and is_maintenance_notice(item)
+            ]
+            previous_url_keys.update(current_url_keys)
+        else:
+            # The list already exposes category/title/date. Only open details for
+            # newly listed maintenance rows, not every old notice on each poll.
+            candidates = [row for row in rows if row_key(row) not in previous_row_keys]
+            processed_row_keys.update(
+                row_key(row) for row in candidates
+                if clean(row.get("category", "")) != "メンテナンス"
+            )
+            new_items = []
+            for row in candidates:
+                if clean(row.get("category", "")) != "メンテナンス":
+                    continue
+                try:
+                    url = resolve_detail_url(page, row)
+                    item = {
+                        "title": row["title"],
+                        "date": row["date"],
+                        "url": url,
+                        "category": row["category"],
+                    }
+                    new_items.append(item)
+                    processed_row_keys.add(row_key(row))
+                    previous_url_keys.add(item_key(item))
+                except Exception:
+                    log.exception("Could not resolve new maintenance notice: %s", row["title"])
+
         new_items.sort(key=lambda item: (item["date"], item["url"]))
-        log.info(
-            "Maintenance filter: %d/%d new notice(s) selected.",
-            len(new_items),
-            sum(1 for item in items if item_key(item) not in previous),
-        )
+        log.info("Maintenance filter: %d new notice(s) selected.", len(new_items))
         for item in new_items:
             try:
                 body = get_body(page, item["url"])
             except Exception as exc:
                 log.exception("Could not fetch notice body: %s", item["url"])
                 body = "(本文を取得できませんでした: " + str(exc)[:300] + ")"
-            # Keep the source text and its Argos Japanese translation together.
             translated = translate_english_to_japanese(body)
             post(
                 f'**{item["title"]}**\n掲載日: {item["date"]}\n{item["url"]}\n\n'
                 f'**English**\n{body}\n\n**日本語訳**\n{translated}'
             )
             log.info("Posted: %s", item["title"])
-        save_state(items)
-        log.info("Checked %d notices; sent %d new notice(s).", len(items), len(new_items))
+
+        # A failed URL resolution is deliberately left unseen so the next poll retries it.
+        save_state(rows, processed_row_keys, previous_url_keys)
+        log.info("Checked %d list rows; sent %d new notice(s).", len(rows), len(new_items))
     finally:
         context.close()
         browser.close()
