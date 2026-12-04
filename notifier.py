@@ -11,7 +11,7 @@ from pathlib import Path
 import requests
 from dotenv import load_dotenv
 from translator import translate_english_to_japanese
-from time_converter import convert_pacific_times_to_jst
+from time_converter import convert_pacific_times_to_jst, convert_title_dates_to_jst
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
@@ -269,7 +269,7 @@ def test_latest():
             report = (
                 f"## {channel.title()} channel test\n\n"
                 f"- Date: **{item['date']}**\n"
-                f"- Title: **{item['title']}**\n"
+                f"- Title: **{convert_title_dates_to_jst(item['title'], body, item['date'])}**\n"
                 f"- URL: {item['url']}\n"
                 f"- Category: **{item['category']}**\n\n"
                 f"### English\n\n{body}\n\n"
@@ -279,7 +279,7 @@ def test_latest():
             if os.getenv("TEST_POST_TO_DISCORD", "").lower() == "true":
                 post(
                     f"🧪 **取得テスト投稿（{item['category']}）**\n"
-                    f"**{item['title']}**\n掲載日: {item['date']}\n{item['url']}\n\n"
+                    f"**{convert_title_dates_to_jst(item['title'], body, item['date'])}**\n掲載日: {item['date']}\n{item['url']}\n\n"
                     f"**English**\n{body}\n\n**日本語訳（Argos Translate）**\n{translated}",
                     webhook_url,
                 )
@@ -359,7 +359,7 @@ def simulate_new():
                 f"## {channel.title()} channel\n\n"
                 f"- Category: **{simulated_category}**\n"
                 f"- Date: **{row['date']}**\n"
-                f"- Title: **{row['title']}**\n"
+                f"- Title: **{convert_title_dates_to_jst(row['title'], body, row['date'])}**\n"
                 f"- URL: {url}\n\n"
                 f"### English\n\n{body}\n\n"
                 f"### 日本語訳\n\n{translated}\n"
@@ -450,7 +450,7 @@ def main():
                 else WEBHOOK_OTHER
             )
             post(
-                f'**{item["title"]}**\n掲載日: {item["date"]}\n{item["url"]}\n'
+                f'**{convert_title_dates_to_jst(item["title"], body, item["date"])}**\n掲載日: {item["date"]}\n{item["url"]}\n'
                 f'カテゴリ: {item.get("category", "その他")}\n\n'
                 f'**English**\n{body}\n\n**日本語訳（Argos Translate）**\n{translated}',
                 webhook_url,
