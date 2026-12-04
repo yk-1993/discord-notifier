@@ -255,22 +255,21 @@ def test_latest():
         item = maintenance_items[0]
         body = get_body(page, item["url"])
         report = (
-            "# WithHive latest notice — scraper + translation test\n\n"
+            "# WithHive latest notice — scraper test\n\n"
             f"- Parsed notices: **{len(items)}**\n"
             f"- Date: **{item['date']}**\n"
             f"- Title: **{item['title']}**\n"
             f"- URL: {item['url']}\n"
             f"- Category: **{item['category']}**\n\n"
             "## English\n\n"
-            f"{body}\n\n"
-
+            f"{body}\n"
         )
         if os.getenv("TEST_POST_TO_DISCORD", "").lower() == "true":
             post(
                 f"🧪 **取得テスト投稿**\n**{item['title']}**\n掲載日: {item['date']}\n{item['url']}\n\n"
-                f"**English**\n{body}\n\n**日本語訳**\n{translated}"
+                f"**English**\n{body}"
             )
-            log.info("Posted latest notice translation test to Discord.")
+            log.info("Posted latest notice test to Discord.")
         print(report)
         summary_path = os.getenv("GITHUB_STEP_SUMMARY")
         if summary_path:
@@ -395,9 +394,9 @@ def main():
             except Exception as exc:
                 log.exception("Could not fetch notice body: %s", item["url"])
                 body = "(本文を取得できませんでした: " + str(exc)[:300] + ")"
-                post(
-                f'**{item["title"]}**\n掲載日: {item["date"]}\n{item["url"]}\n\n'
-                f'**English**\n{body}'
+            post(
+                f'**{item["title"]}**\\n掲載日: {item["date"]}\\n{item["url"]}\\n\\n'
+                f'**English**\\n{body}'
             )
             log.info("Posted: %s", item["title"])
 
