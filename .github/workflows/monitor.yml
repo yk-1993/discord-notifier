@@ -43,7 +43,8 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
       - name: Run monitor
         env:
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          DISCORD_WEBHOOK_URL_MAINTENANCE: ${{ secrets.DISCORD_WEBHOOK_URL_MAINTENANCE }}
+          DISCORD_WEBHOOK_URL_OTHER: ${{ secrets.DISCORD_WEBHOOK_URL_OTHER }}
           STATE_PATH: state.json
         run: python notifier.py
       - name: Upload state
