@@ -37,7 +37,7 @@ jobs:
         run: python -m playwright install --with-deps chromium
       - name: Simulate a new maintenance notice
         env:
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          DISCORD_WEBHOOK_URL_MAINTENANCE: ${{ secrets.DISCORD_WEBHOOK_URL_MAINTENANCE }}
           SIMULATION_POST_TO_DISCORD: ${{ inputs.post_to_discord }}
           STATE_PATH: simulation-state.json
         run: python notifier.py --simulate-new
