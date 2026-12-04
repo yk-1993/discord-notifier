@@ -43,5 +43,6 @@ jobs:
       - name: Fetch and display the latest notice
         env:
           DISCORD_WEBHOOK_URL_MAINTENANCE: ${{ secrets.DISCORD_WEBHOOK_URL_MAINTENANCE }}
+          DISCORD_WEBHOOK_URL_OTHER: ${{ secrets.DISCORD_WEBHOOK_URL_OTHER }}
           TEST_POST_TO_DISCORD: ${{ github.event_name == 'workflow_dispatch' && inputs.post_to_discord || contains(github.event.head_commit.message, '[discord-test]') }}
         run: python notifier.py --test-latest
