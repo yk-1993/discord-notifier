@@ -27,11 +27,12 @@ def ensure_english_japanese_model():
         raise RuntimeError("Argos Translate English-to-Japanese model installation failed")
 
 
-def translate_english_to_japanese(text):
-    if not text or not text.strip():
+def _translate_line(line):
+    """Translate one source line, splitting only when it exceeds the model limit."""
+    remaining = re.sub(r"[ \t]+", " ", line).strip()
+    if not remaining:
         return ""
-    ensure_english_japanese_model()
-    remaining = re.sub(r"\s+", " ", text).strip()
+
     chunks = []
     while remaining:
         if len(remaining) <= 2500:
@@ -42,4 +43,20 @@ def translate_english_to_japanese(text):
             split_at = 2500
         chunks.append(remaining[:split_at].strip())
         remaining = remaining[split_at:].strip()
-    return "\n".join(argostranslate.translate.translate(chunk, "en", "ja") for chunk in chunks)
+
+    return " ".join(
+        argostranslate.translate.translate(chunk, "en", "ja")
+        for chunk in chunks
+    )
+
+
+def translate_english_to_japanese(text):
+    if not text or not text.strip():
+        return ""
+    ensure_english_japanese_model()
+
+    # Translate line by line so paragraph and intentional line breaks survive.
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    translated_lines = [_translate_line(line) for line in normalized.split("\n")]
+    translated = "\n".join(translated_lines)
+    return re.sub(r"\n{3,}", "\n\n", translated).strip()
