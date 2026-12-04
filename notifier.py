@@ -419,13 +419,20 @@ def main():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument(
+        "--simulate-new",
+        action="store_true",
+        help="Run the new-notice pipeline without touching production state.",
+    )
+    parser.add_argument(
         "--test-latest",
         action="store_true",
         help="Print the latest live notice and add it to the GitHub Actions job summary.",
     )
     args = parser.parse_args()
     try:
-        if args.test_latest:
+        if args.simulate_new:
+            simulate_new()
+        elif args.test_latest:
             test_latest()
         else:
             main()
