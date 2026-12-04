@@ -44,7 +44,7 @@ def clean_body(value):
             output.append(line)
         elif output and output[-1] != "":
             output.append("")
-    return re.sub(r"\n{3,}", "\n\n", "\n".join(output)).strip()
+    return re.sub(r"\n+", "\n", "\n".join(output)).strip()
 
 
 def open_browser():
@@ -286,6 +286,56 @@ def test_latest():
         playwright.stop()
 
 
+
+def simulate_new():
+    """Run the new-notice pipeline against a live maintenance notice without touching production state."""
+    playwright, browser, context, page = open_browser()
+    try:
+        rows = listing_rows(page)
+        maintenance_rows = [
+            row for row in rows
+            if clean(row.get("category", "")) == "メンテナンス"
+        ]
+        if not maintenance_rows:
+            raise RuntimeError("No maintenance notices found for new-notice simulation.")
+        row = max(maintenance_rows, key=lambda value: value["date"])
+        log.info("Simulating a new notice: %s (%s)", row["title"], row["date"])
+        url = resolve_detail_url(page, row)
+        body = get_body(page, url)
+        translated = translate_english_to_japanese(body)
+        message = (
+            f'**{row["title"]}**\\n掲載日: {row["date"]}\\n{url}\\n\\n'
+            f'**English**\\n{body}\\n\\n**日本語訳**\\n{translated}'
+        )
+        report = (
+            "# WithHive new-notice simulation\\n\\n"
+            "- Production state: **not read or modified**\\n"
+            f"- Date: **{row['date']}**\\n"
+            f"- Title: **{row['title']}**\\n"
+            f"- URL: {url}\\n\\n"
+            "## English\\n\\n"
+            f"{body}\\n\\n"
+            "## 日本語訳\\n\\n"
+            f"{translated}\\n"
+        )
+        if os.getenv("SIMULATION_POST_TO_DISCORD", "").lower() == "true":
+            post(message)
+            log.info("Simulation notice posted to Discord.")
+            report += "\\n- Discord: **posted**\\n"
+        else:
+            log.info("Discord posting skipped (dry run).")
+            report += "\\n- Discord: **dry run; not posted**\\n"
+        print(report)
+        summary_path = os.getenv("GITHUB_STEP_SUMMARY")
+        if summary_path:
+            with open(summary_path, "a", encoding="utf-8") as summary:
+                summary.write(report)
+    finally:
+        context.close()
+        browser.close()
+        playwright.stop()
+
+
 def main():
     if not WEBHOOK:
         raise RuntimeError("DISCORD_WEBHOOK_URL is not configured")
@@ -381,7 +431,7 @@ if __name__ == "__main__":
             main()
     except Exception as exc:
         log.exception("Monitor/test failed")
-        if WEBHOOK and not args.test_latest:
+        if WEBHOOK and not (args.test_latest or args.simulate_new):
             try:
                 post(
                     "⚠️ WithHive通知監視でエラーが発生しました。\n"
