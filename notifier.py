@@ -19,7 +19,8 @@ load_dotenv()
 PAGE = "https://www.withhive.com/notice/game/32"
 GAME_ID = 32
 STATE = Path(os.getenv("STATE_PATH", "state.json"))
-WEBHOOK = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
+WEBHOOK_MAINTENANCE = os.getenv("DISCORD_WEBHOOK_URL_MAINTENANCE", "").strip()
+WEBHOOK_OTHER = os.getenv("DISCORD_WEBHOOK_URL_OTHER", "").strip()
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -227,9 +228,9 @@ def save_state(rows, row_keys, url_keys):
     }, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def post(content):
-    if not WEBHOOK:
-        raise RuntimeError("DISCORD_WEBHOOK_URL is not configured")
+def post(content, webhook_url):
+    if not webhook_url:
+        raise RuntimeError("Discord webhook URL is not configured")
     # Discord limits message content to 2000 characters. Send long bilingual
     # notices as consecutive messages instead of silently truncating Japanese.
     remaining = content.strip()
@@ -241,7 +242,7 @@ def post(content):
             if split_at < 900:
                 split_at = 1900
             chunk, remaining = remaining[:split_at].strip(), remaining[split_at:].strip()
-        response = requests.post(WEBHOOK, json={"content": chunk}, timeout=30)
+        response = requests.post(webhook_url, json={"content": chunk}, timeout=30)
         response.raise_for_status()
 
 
@@ -271,7 +272,8 @@ def test_latest():
         if os.getenv("TEST_POST_TO_DISCORD", "").lower() == "true":
             post(
                 f"🧪 **取得テスト投稿**\n**{item['title']}**\n掲載日: {item['date']}\n{item['url']}\n\n"
-                f"**English**\n{body}\n\n**日本語訳（Argos Translate）**\n{translated}"
+                f"**English**\n{body}\n\n**日本語訳（Argos Translate）**\n{translated}",
+                WEBHOOK_MAINTENANCE,
             )
             log.info("Posted latest notice translation test to Discord.")
         print(report)
@@ -319,7 +321,7 @@ def simulate_new():
             f"{translated}\n"
         )
         if os.getenv("SIMULATION_POST_TO_DISCORD", "").lower() == "true":
-            post(message)
+            post(message, WEBHOOK_MAINTENANCE)
             log.info("Simulation notice posted to Discord.")
             report += "\n- Discord: **posted**\n"
         else:
@@ -337,8 +339,10 @@ def simulate_new():
 
 
 def main():
-    if not WEBHOOK:
-        raise RuntimeError("DISCORD_WEBHOOK_URL is not configured")
+    if not WEBHOOK_MAINTENANCE or not WEBHOOK_OTHER:
+        raise RuntimeError(
+            "Both DISCORD_WEBHOOK_URL_MAINTENANCE and DISCORD_WEBHOOK_URL_OTHER must be configured"
+        )
     playwright, browser, context, page = open_browser()
     try:
         rows = listing_rows(page)
@@ -363,21 +367,15 @@ def main():
             processed_row_keys.update(row_key(row) for row in rows)
             new_items = [
                 item for item in items
-                if item_key(item) not in previous_url_keys and is_maintenance_notice(item)
+                if item_key(item) not in previous_url_keys
             ]
             previous_url_keys.update(current_url_keys)
         else:
             # The list already exposes category/title/date. Only open details for
             # newly listed maintenance rows, not every old notice on each poll.
             candidates = [row for row in rows if row_key(row) not in previous_row_keys]
-            processed_row_keys.update(
-                row_key(row) for row in candidates
-                if clean(row.get("category", "")) != "メンテナンス"
-            )
             new_items = []
             for row in candidates:
-                if clean(row.get("category", "")) != "メンテナンス":
-                    continue
                 try:
                     url = resolve_detail_url(page, row)
                     item = {
@@ -401,11 +399,22 @@ def main():
                 log.exception("Could not fetch notice body: %s", item["url"])
                 body = "(本文を取得できませんでした: " + str(exc)[:300] + ")"
             translated = translate_english_to_japanese(body)
-            post(
-                f'**{item["title"]}**\n掲載日: {item["date"]}\n{item["url"]}\n\n'
-                f'**English**\n{body}\n\n**日本語訳（Argos Translate）**\n{translated}'
+            webhook_url = (
+                WEBHOOK_MAINTENANCE
+                if is_maintenance_notice(item)
+                else WEBHOOK_OTHER
             )
-            log.info("Posted: %s", item["title"])
+            post(
+                f'**{item["title"]}**\n掲載日: {item["date"]}\n{item["url"]}\n'
+                f'カテゴリ: {item.get("category", "その他")}\n\n'
+                f'**English**\n{body}\n\n**日本語訳（Argos Translate）**\n{translated}',
+                webhook_url,
+            )
+            log.info(
+                "Posted to %s channel: %s",
+                "maintenance" if is_maintenance_notice(item) else "other",
+                item["title"],
+            )
 
         # A failed URL resolution is deliberately left unseen so the next poll retries it.
         save_state(rows, processed_row_keys, previous_url_keys)
@@ -438,12 +447,16 @@ if __name__ == "__main__":
             main()
     except Exception as exc:
         log.exception("Monitor/test failed")
-        if WEBHOOK and not (args.test_latest or args.simulate_new):
-            try:
-                post(
-                    "⚠️ WithHive通知監視でエラーが発生しました。\n"
-                    f"`{type(exc).__name__}: {str(exc)[:1000]}`"
-                )
-            except Exception:
-                log.exception("Discord error notification failed")
+        if not (args.test_latest or args.simulate_new):
+            for webhook_url in (WEBHOOK_MAINTENANCE, WEBHOOK_OTHER):
+                if not webhook_url:
+                    continue
+                try:
+                    post(
+                        "⚠️ WithHive通知監視でエラーが発生しました。\n"
+                        f"`{type(exc).__name__}: {str(exc)[:1000]}`",
+                        webhook_url,
+                    )
+                except Exception:
+                    log.exception("Discord error notification failed")
         raise
