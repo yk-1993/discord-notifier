@@ -57,6 +57,7 @@ def translate_english_to_japanese(text):
 
     # Translate line by line so paragraph and intentional line breaks survive.
     normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    normalized = re.sub(r"\n+", "\n", normalized)
     translated_lines = [_translate_line(line) for line in normalized.split("\n")]
     translated = "\n".join(translated_lines)
-    return re.sub(r"\n{3,}", "\n\n", translated).strip()
+    return re.sub(r"\n+", "\n", translated).strip()
