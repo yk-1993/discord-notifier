@@ -11,6 +11,7 @@ from pathlib import Path
 import requests
 from dotenv import load_dotenv
 from translator import translate_english_to_japanese
+from time_converter import convert_pacific_times_to_jst
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
@@ -264,7 +265,7 @@ def test_latest():
         reports = []
         for item, webhook_url, channel in selected:
             body = get_body(page, item["url"])
-            translated = translate_english_to_japanese(body)
+            translated = translate_english_to_japanese(convert_pacific_times_to_jst(body, item["date"]))
             report = (
                 f"## {channel.title()} channel test\n\n"
                 f"- Date: **{item['date']}**\n"
@@ -345,7 +346,7 @@ def simulate_new():
         for row, webhook_url, channel in samples:
             url = resolve_detail_url(page, row)
             body = get_body(page, url)
-            translated = translate_english_to_japanese(body)
+            translated = translate_english_to_japanese(convert_pacific_times_to_jst(body, row["date"]))
             simulated_category = row["category"]
             message = (
                 f'🧪 **通知シミュレーション（{simulated_category}）**\n'
@@ -442,7 +443,7 @@ def main():
             except Exception as exc:
                 log.exception("Could not fetch notice body: %s", item["url"])
                 body = "(本文を取得できませんでした: " + str(exc)[:300] + ")"
-            translated = translate_english_to_japanese(body)
+            translated = translate_english_to_japanese(convert_pacific_times_to_jst(body, item["date"]))
             webhook_url = (
                 WEBHOOK_MAINTENANCE
                 if is_maintenance_notice(item)
